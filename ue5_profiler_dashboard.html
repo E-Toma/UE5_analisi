@@ -1,0 +1,821 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>UE5 Profiler Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600&family=Space+Grotesk:wght@300;400;500;600&display=swap');
+
+  :root {
+    --bg:#0a0c10; --bg2:#0f1218; --bg3:#151820; --bg4:#1c2028;
+    --border:rgba(255,255,255,0.07); --border2:rgba(255,255,255,0.13);
+    --text:#e8eaf0; --text2:#8892a4; --text3:#505868;
+    --accent:#4f8ef7; --green:#3ecf8e; --orange:#f79a4f;
+    --pink:#e06ab4; --purple:#9b7eff; --red:#f76b6b;
+    --yellow:#f7d44f; --cyan:#4fd8f7;
+    --mono:'JetBrains Mono',monospace; --sans:'Space Grotesk',sans-serif;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;}
+  body{background:var(--bg);color:var(--text);font-family:var(--sans);min-height:100vh;font-size:14px;}
+
+  /* ═══════════════════════════════════════
+     LANDING
+  ═══════════════════════════════════════ */
+  #landing{display:grid;grid-template-columns:1fr 1fr;min-height:100vh;}
+  @media(max-width:680px){#landing{grid-template-columns:1fr;}}
+
+  /* left – drag area */
+  #drag-panel{
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:20px;padding:48px 40px;border-right:1px solid var(--border);
+    transition:background .2s;
+  }
+  #drag-panel.over{background:rgba(79,142,247,.07);}
+  .drop-icon{
+    width:62px;height:62px;border:1.5px solid var(--accent);border-radius:14px;
+    display:flex;align-items:center;justify-content:center;font-size:26px;
+    background:rgba(79,142,247,.08);
+  }
+  .drop-title{font-size:20px;font-weight:500;letter-spacing:-.3px;text-align:center;}
+  .drop-sub{font-size:12px;color:var(--text2);text-align:center;max-width:260px;line-height:1.7;}
+  .or-line{display:flex;align-items:center;gap:10px;width:100%;max-width:280px;
+    font-size:11px;color:var(--text3);font-family:var(--mono);}
+  .or-line::before,.or-line::after{content:'';flex:1;height:1px;background:var(--border);}
+  .pick-btn{
+    width:100%;max-width:280px;padding:9px 0;text-align:center;
+    border:1px solid var(--accent);border-radius:8px;
+    background:rgba(79,142,247,.1);color:var(--accent);
+    font-family:var(--sans);font-size:13px;cursor:pointer;
+    transition:background .15s;
+  }
+  .pick-btn:hover{background:rgba(79,142,247,.2);}
+  #file-input{display:none;}
+
+  /* right – CSVfiles browser */
+  #csv-panel{
+    display:flex;flex-direction:column;padding:40px 36px;gap:24px;overflow-y:auto;
+  }
+  .panel-label{
+    font-family:var(--mono);font-size:10px;letter-spacing:.1em;
+    text-transform:uppercase;color:var(--text3);margin-bottom:-10px;
+  }
+  .folder-card{
+    border:1px solid var(--border);border-radius:10px;
+    padding:16px 18px;background:var(--bg2);
+  }
+  .folder-head{display:flex;align-items:center;gap:10px;margin-bottom:14px;}
+  .folder-ico{
+    width:34px;height:34px;border-radius:8px;
+    background:rgba(79,142,247,.12);border:1px solid rgba(79,142,247,.2);
+    display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0;
+  }
+  .folder-name{font-size:13px;font-weight:500;}
+  .folder-path{font-size:10px;color:var(--text3);font-family:var(--mono);margin-top:2px;}
+
+  /* file list inside folder card */
+  #csv-list{display:flex;flex-direction:column;gap:6px;}
+  .csv-row{
+    display:flex;align-items:center;gap:10px;padding:10px 14px;
+    border-radius:7px;border:1px solid var(--border);background:var(--bg3);
+    cursor:pointer;transition:border-color .15s,background .15s;
+    text-decoration:none;
+  }
+  .csv-row:hover{border-color:var(--accent);background:var(--bg4);}
+  .csv-row-ico{font-size:14px;flex-shrink:0;align-self:flex-start;margin-top:1px;}
+  .csv-row-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;}
+  .csv-row-name{font-size:12px;font-family:var(--mono);color:var(--text);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500;}
+  .csv-row-sublabel{font-size:11px;color:var(--text3);font-family:var(--mono);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .csv-row-meta{display:flex;align-items:center;gap:6px;flex-shrink:0;align-self:flex-start;}
+  .csv-row-badge{
+    font-size:10px;font-family:var(--mono);padding:2px 7px;border-radius:4px;
+    background:rgba(79,142,247,.12);color:var(--accent);flex-shrink:0;
+  }
+  .csv-row-date{font-size:10px;color:var(--text3);font-family:var(--mono);flex-shrink:0;}
+
+  #csv-empty{font-size:12px;color:var(--text3);font-family:var(--mono);line-height:1.8;}
+  #csv-error{
+    font-size:11px;color:var(--orange);font-family:var(--mono);
+    background:rgba(247,154,79,.08);border:1px solid rgba(247,154,79,.2);
+    border-radius:6px;padding:10px 12px;line-height:1.7;
+  }
+  .loading-row{
+    font-size:12px;color:var(--text3);font-family:var(--mono);
+    display:flex;align-items:center;gap:8px;padding:8px 0;
+  }
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .spinner{
+    width:12px;height:12px;border:2px solid var(--border2);
+    border-top-color:var(--accent);border-radius:50%;
+    animation:spin .7s linear infinite;flex-shrink:0;
+  }
+
+  /* ═══════════════════════════════════════
+     DASHBOARD
+  ═══════════════════════════════════════ */
+  #dashboard{display:none;padding:0 0 40px;}
+  header{
+    display:flex;align-items:center;justify-content:space-between;
+    padding:16px 28px;border-bottom:1px solid var(--border);
+    background:var(--bg2);position:sticky;top:0;z-index:100;
+  }
+  .header-left{display:flex;align-items:center;gap:12px;}
+  .ue-badge{
+    font-family:var(--mono);font-size:11px;font-weight:600;
+    letter-spacing:.08em;background:var(--accent);color:#000;
+    padding:3px 8px;border-radius:4px;
+  }
+  .header-title{font-size:15px;font-weight:500;}
+  .header-meta{font-size:11px;color:var(--text3);font-family:var(--mono);}
+  .header-right{display:flex;align-items:center;gap:10px;}
+  .fps-pill{font-family:var(--mono);font-size:12px;padding:2px 10px;border-radius:4px;}
+  .reload-btn{
+    padding:6px 14px;border:1px solid var(--border2);border-radius:6px;
+    background:var(--bg3);color:var(--text2);font-size:12px;cursor:pointer;
+    font-family:var(--sans);transition:border-color .15s,color .15s;
+  }
+  .reload-btn:hover{border-color:var(--accent);color:var(--accent);}
+
+  .metrics-row{
+    display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));
+    gap:1px;background:var(--border);margin-bottom:24px;
+  }
+  .metric-card{background:var(--bg2);padding:16px 20px 14px;}
+  .metric-label{font-family:var(--mono);font-size:10px;letter-spacing:.08em;
+    color:var(--text3);text-transform:uppercase;margin-bottom:6px;}
+  .metric-value{font-size:26px;font-weight:300;line-height:1;letter-spacing:-1px;}
+  .metric-unit{font-size:14px;font-weight:400;color:var(--text2);margin-left:2px;}
+  .metric-sub{font-size:11px;color:var(--text3);font-family:var(--mono);margin-top:4px;}
+  .metric-sub.warn{color:var(--orange);}
+
+  .section{padding:0 28px;margin-bottom:32px;}
+  .section-header{display:flex;align-items:center;gap:10px;margin-bottom:16px;
+    padding-bottom:10px;border-bottom:1px solid var(--border);}
+  .section-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0;}
+  .section-title{font-size:11px;font-weight:500;letter-spacing:.1em;
+    text-transform:uppercase;color:var(--text2);font-family:var(--mono);}
+
+  .tab-bar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px;}
+  .tab{
+    padding:5px 13px;border-radius:6px;border:1px solid var(--border);
+    background:transparent;color:var(--text3);font-size:12px;
+    font-family:var(--mono);cursor:pointer;transition:all .15s;
+  }
+  .tab:hover{border-color:var(--border2);color:var(--text2);}
+  .tab.active{border-color:currentColor;}
+
+  .chart-box{background:var(--bg2);border:1px solid var(--border);
+    border-radius:10px;padding:16px 18px;margin-bottom:14px;}
+  .chart-box-title{font-family:var(--mono);font-size:11px;color:var(--text3);
+    margin-bottom:12px;letter-spacing:.06em;}
+  .chart-wrap{position:relative;width:100%;}
+
+  .legend{display:flex;flex-wrap:wrap;gap:14px;margin-bottom:10px;}
+  .legend-item{display:flex;align-items:center;gap:6px;font-size:11px;
+    color:var(--text2);font-family:var(--mono);}
+  .legend-line{width:18px;height:2px;border-radius:1px;}
+
+  .two-col{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
+  @media(max-width:720px){.two-col{grid-template-columns:1fr;}}
+
+  .pass-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px;}
+  .pass-card{background:var(--bg3);border:1px solid var(--border);border-radius:8px;
+    padding:10px 14px;display:flex;flex-direction:column;gap:6px;transition:border-color .15s;}
+  .pass-card:hover{border-color:var(--border2);}
+  .pass-name{font-size:11px;font-family:var(--mono);color:var(--text2);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .pass-bar-bg{height:3px;background:var(--bg4);border-radius:2px;overflow:hidden;}
+  .pass-bar-fill{height:100%;border-radius:2px;transition:width .4s;}
+  .pass-row{display:flex;justify-content:space-between;align-items:center;}
+  .pass-val{font-size:13px;font-weight:500;font-family:var(--mono);}
+  .pass-max{font-size:10px;color:var(--text3);font-family:var(--mono);}
+</style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════
+     LANDING
+══════════════════════════════════════════ -->
+<div id="landing">
+
+  <!-- sinistra: drag & drop + file picker generico -->
+  <div id="drag-panel">
+    <div class="drop-icon">📊</div>
+    <div class="drop-title">UE5 Profiler Dashboard</div>
+    <div class="drop-sub">
+      Trascina un file CSV qui, oppure selezionalo dalla lista a destra
+    </div>
+    <div class="or-line">o scegli manualmente</div>
+    <button class="pick-btn" onclick="document.getElementById('file-input').click()">
+      Sfoglia file CSV…
+    </button>
+    <input type="file" id="file-input" accept=".csv">
+  </div>
+
+  <!-- destra: lista CSV da CSVfiles/ -->
+  <div id="csv-panel">
+
+    <div class="panel-label">Cartella CSVfiles</div>
+
+    <div class="folder-card">
+      <div class="folder-head">
+        <div class="folder-ico">📁</div>
+        <div>
+          <div class="folder-name">CSVfiles</div>
+          <div class="folder-path">UE5_analisi / CSVfiles /</div>
+        </div>
+      </div>
+      <div id="csv-list">
+        <div class="loading-row"><div class="spinner"></div>Caricamento lista file…</div>
+      </div>
+    </div>
+
+    <div style="font-size:11px;color:var(--text3);font-family:var(--mono);line-height:1.8;padding:0 2px;">
+      Per aggiungere un CSV: copialo in <span style="color:var(--text2)">CSVfiles/</span>
+      e aggiungi il nome in <span style="color:var(--text2)">CSVfiles/csvfiles.json</span>,
+      poi fai redeploy su Netlify.
+    </div>
+
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════
+     DASHBOARD
+══════════════════════════════════════════ -->
+<div id="dashboard">
+  <header>
+    <div class="header-left">
+      <span class="ue-badge">UE5</span>
+      <div>
+        <div class="header-title">Performance Dashboard</div>
+        <div class="header-meta" id="header-meta">—</div>
+      </div>
+    </div>
+    <div class="header-right">
+      <span id="fps-display" class="fps-pill"></span>
+      <button class="reload-btn" onclick="resetDashboard()">↺ Cambia CSV</button>
+    </div>
+  </header>
+
+  <div class="metrics-row" id="metrics-row"></div>
+
+  <div class="section">
+    <div class="section-header">
+      <div class="section-dot" style="background:var(--accent)"></div>
+      <div class="section-title">Thread times</div>
+    </div>
+    <div class="tab-bar" id="thread-tabs"></div>
+    <div id="thread-tab-all">
+      <div class="legend" id="thread-legend-all"></div>
+      <div class="chart-box"><div class="chart-wrap" style="height:260px"><canvas id="chartThreadAll" role="img" aria-label="Thread times nel tempo"></canvas></div></div>
+    </div>
+    <div id="thread-tab-dist" style="display:none">
+      <div class="two-col">
+        <div class="chart-box"><div class="chart-box-title">DISTRIBUZIONE FRAME TIME</div><div class="chart-wrap" style="height:200px"><canvas id="chartFTDist" role="img" aria-label="Distribuzione frame time"></canvas></div></div>
+        <div class="chart-box"><div class="chart-box-title">DISTRIBUZIONE GPU TIME</div><div class="chart-wrap" style="height:200px"><canvas id="chartGPUDist" role="img" aria-label="Distribuzione GPU time"></canvas></div></div>
+      </div>
+    </div>
+    <div id="thread-tab-cp" style="display:none">
+      <div class="legend" id="thread-legend-cp"></div>
+      <div class="chart-box"><div class="chart-wrap" style="height:240px"><canvas id="chartCP" role="img" aria-label="Critical path times"></canvas></div></div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-header"><div class="section-dot" style="background:var(--pink)"></div><div class="section-title">Render passes — Render thread</div></div>
+    <div class="tab-bar" id="pass-tabs"></div>
+    <div id="pass-content"></div>
+  </div>
+
+  <div class="section">
+    <div class="section-header"><div class="section-dot" style="background:var(--purple)"></div><div class="section-title">Render passes — Workers</div></div>
+    <div id="worker-pass-content"></div>
+  </div>
+
+  <div class="section" id="niagara-section">
+    <div class="section-header"><div class="section-dot" style="background:var(--cyan)"></div><div class="section-title">Niagara &amp; FX</div></div>
+    <div id="niagara-content"></div>
+  </div>
+
+  <div class="section">
+    <div class="section-header"><div class="section-dot" style="background:var(--green)"></div><div class="section-title">GPU &amp; Draw calls</div></div>
+    <div class="two-col">
+      <div class="chart-box"><div class="chart-box-title">DRAW CALLS</div><div class="chart-wrap" style="height:180px"><canvas id="chartDraw" role="img" aria-label="Draw calls"></canvas></div></div>
+      <div class="chart-box"><div class="chart-box-title">PRIMITIVI DISEGNATI</div><div class="chart-wrap" style="height:180px"><canvas id="chartPrim" role="img" aria-label="Primitivi"></canvas></div></div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-header"><div class="section-dot" style="background:var(--orange)"></div><div class="section-title">Memoria</div></div>
+    <div class="chart-box">
+      <div class="legend">
+        <div class="legend-item"><div class="legend-line" style="background:var(--accent)"></div>RAM fisica (MB)</div>
+        <div class="legend-item"><div class="legend-line" style="background:var(--green)"></div>VRAM GPU locale (MB)</div>
+      </div>
+      <div class="chart-wrap" style="height:200px"><canvas id="chartMem" role="img" aria-label="Memoria"></canvas></div>
+    </div>
+    <div class="two-col" id="mem-cards"></div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════
+// CSV PARSER
+// ═══════════════════════════════════════════════
+function parseCSV(text) {
+  // Normalise: strip UTF-8 BOM, convert \r\n and \r to \n
+  text = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  // Keep only non-empty lines that are not UE5 metadata rows (start with "[")
+  const lines = text.split('\n').filter(l => {
+    const t = l.trim();
+    return t.length > 0 && !t.startsWith('[');
+  });
+  if (lines.length < 2) return null;
+  const headers = lines[0].split(',').map(h => h.trim());
+  const expectedCols = headers.length;
+  const rows = [];
+  for (let i = 1; i < lines.length; i++) {
+    const vals = lines[i].split(',');
+    if (vals.length < Math.min(5, expectedCols)) continue;
+    const row = {};
+    headers.forEach((h, j) => { row[h] = vals[j] !== undefined ? vals[j].trim() : ''; });
+    rows.push(row);
+  }
+  return { headers, rows };
+}
+function col(rows, key) {
+  return rows.map(r => { const v = parseFloat(r[key]); return isNaN(v) ? 0 : v; });
+}
+function avg(arr) { const v = arr.filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
+function p99(arr) { const s=[...arr.filter(x=>x>0)].sort((a,b)=>a-b); return s.length ? s[Math.floor(s.length*.99)] : 0; }
+function maxV(arr) { const v=arr.filter(x=>x>0); return v.length ? Math.max(...v) : 0; }
+
+// ═══════════════════════════════════════════════
+// CHART HELPERS
+// ═══════════════════════════════════════════════
+const PCOLS = ['#4f8ef7','#3ecf8e','#e06ab4','#f79a4f','#9b7eff','#f76b6b','#f7d44f','#4fd8f7','#ff9f7f','#a8ff78'];
+function mkLine(data, color, label, fill=false, dashed=false) {
+  return { label, data, borderColor:color, borderWidth:1.5,
+    backgroundColor: fill ? color+'18' : 'transparent',
+    fill, tension:0.2, pointRadius:0, pointHoverRadius:4,
+    borderDash: dashed ? [4,3] : [] };
+}
+const baseScales = (unit='ms') => ({
+  x:{ ticks:{color:'#505868',font:{family:'JetBrains Mono',size:10},maxTicksLimit:12}, grid:{color:'rgba(255,255,255,0.04)'} },
+  y:{ ticks:{color:'#505868',font:{family:'JetBrains Mono',size:10},callback:v=>v.toFixed(1)+unit}, grid:{color:'rgba(255,255,255,0.04)'} }
+});
+const basePlugins = (unit='ms') => ({
+  legend:{display:false},
+  tooltip:{
+    backgroundColor:'#1c2028', borderColor:'rgba(255,255,255,0.1)', borderWidth:1,
+    titleColor:'#8892a4', bodyColor:'#e8eaf0',
+    titleFont:{family:'JetBrains Mono',size:11}, bodyFont:{family:'JetBrains Mono',size:11},
+    mode:'index', intersect:false,
+    callbacks:{ label: ctx => ` ${ctx.dataset.label}: ${ctx.parsed.y.toFixed(2)} ${unit}` }
+  }
+});
+const baseOpts = (unit='ms', yMin=null, yMax=null) => ({
+  responsive:true, maintainAspectRatio:false, animation:{duration:400},
+  interaction:{mode:'index',intersect:false},
+  plugins: basePlugins(unit),
+  scales: { ...baseScales(unit), y:{ ...baseScales(unit).y, min:yMin, max:yMax } }
+});
+
+let charts = {};
+function destroyAll() { Object.values(charts).forEach(c=>c.destroy()); charts={}; }
+
+// ═══════════════════════════════════════════════
+// RENDER DASHBOARD
+// ═══════════════════════════════════════════════
+function renderDashboard(parsed, filename) {
+  const { headers, rows } = parsed;
+  destroyAll();
+  const labels = rows.map((_,i) => i);
+
+  const ft  = col(rows,'FrameTime');
+  const gt  = col(rows,'GameThreadTime');
+  const rt  = col(rows,'RenderThreadTime');
+  const gpu = col(rows,'GPUTime');
+  const rhi = col(rows,'RHIThreadTime');
+  const gt_cp = col(rows,'GameThreadTime_CriticalPath');
+  const rt_cp = col(rows,'RenderThreadTime_CriticalPath');
+  const ram  = col(rows,'PhysicalUsedMB');
+  const vram = col(rows,'GPUMem/LocalUsedMB');
+  const vramBudget = col(rows,'GPUMem/LocalBudgetMB');
+  const draw = col(rows,'RHI/DrawCalls');
+  const prim = col(rows,'RHI/PrimitivesDrawn');
+
+  const avgFPS = avg(ft) > 0 ? 1000/avg(ft) : 0;
+  const hitches = ft.filter(v=>v>33).length;
+
+  document.getElementById('header-meta').textContent =
+    `${filename}  ·  ${rows.length} frames  ·  avg ${avgFPS.toFixed(0)} FPS`;
+
+  const fpsPill = document.getElementById('fps-display');
+  fpsPill.textContent = avgFPS.toFixed(0)+' FPS avg';
+  fpsPill.style.cssText = `background:${avgFPS>=55?'rgba(62,207,142,.15)':avgFPS>=40?'rgba(247,154,79,.15)':'rgba(247,107,107,.15)'};color:${avgFPS>=55?'#3ecf8e':avgFPS>=40?'#f79a4f':'#f76b6b'};border:1px solid currentColor;`;
+
+  // metric cards
+  document.getElementById('metrics-row').innerHTML = [
+    {label:'Frame time avg',  val:avg(ft).toFixed(1),  unit:'ms', sub:`max ${maxV(ft).toFixed(1)} ms`,  warn:maxV(ft)>33},
+    {label:'Game thread avg', val:avg(gt).toFixed(1),  unit:'ms', sub:`p99 ${p99(gt).toFixed(1)} ms`,   warn:avg(gt)>16.67},
+    {label:'Render thread avg',val:avg(rt).toFixed(1), unit:'ms', sub:`p99 ${p99(rt).toFixed(1)} ms`,   warn:avg(rt)>16.67},
+    {label:'GPU time avg',    val:avg(gpu).toFixed(1), unit:'ms', sub:`p99 ${p99(gpu).toFixed(1)} ms`,  warn:avg(gpu)>16.67},
+    {label:'RHI thread avg',  val:avg(rhi).toFixed(1), unit:'ms', sub:`p99 ${p99(rhi).toFixed(1)} ms`},
+    {label:'Hitches >33ms',   val:hitches,             unit:'',   sub:`${(hitches/rows.length*100).toFixed(1)}% dei frame`, warn:hitches>5},
+    {label:'RAM usata',       val:(avg(ram)/1024).toFixed(1), unit:'GB', sub:`max ${(maxV(ram)/1024).toFixed(1)} GB`},
+    {label:'VRAM usata',      val:(avg(vram.filter(v=>v>0))/1024).toFixed(1), unit:'GB', sub:`budget ${(maxV(vramBudget)/1024).toFixed(0)} GB`},
+    {label:'Draw calls avg',  val:Math.round(avg(draw.filter(v=>v>0))), unit:'', sub:`${Math.round(avg(prim.filter(v=>v>0))/1000)}K primitivi`},
+  ].map(c=>`<div class="metric-card">
+    <div class="metric-label">${c.label}</div>
+    <div class="metric-value" style="color:${c.warn?'var(--orange)':'var(--text)'}">
+      ${c.val}<span class="metric-unit">${c.unit}</span>
+    </div>
+    <div class="metric-sub${c.warn?' warn':''}">${c.sub||''}</div>
+  </div>`).join('');
+
+  // ── Thread tabs ──
+  const threadTabs = [{id:'all',label:'Tutti i thread'},{id:'dist',label:'Distribuzione'},{id:'cp',label:'Critical path'}];
+  document.getElementById('thread-tabs').innerHTML = threadTabs.map((t,i)=>
+    `<button class="tab${i===0?' active':''}" style="${i===0?'color:var(--accent);border-color:var(--accent)':''}" onclick="switchThreadTab('${t.id}',this)">${t.label}</button>`
+  ).join('');
+
+  const threadLines = [
+    {data:ft,  label:'Frame time',    color:'#4f8ef7'},
+    {data:gt,  label:'Game thread',   color:'#3ecf8e'},
+    {data:rt,  label:'Render thread', color:'#e06ab4'},
+    {data:gpu, label:'GPU time',      color:'#9b7eff'},
+    {data:rhi, label:'RHI thread',    color:'#f79a4f'},
+  ];
+  document.getElementById('thread-legend-all').innerHTML = threadLines.map(t=>
+    `<div class="legend-item"><div class="legend-line" style="background:${t.color}"></div>${t.label}</div>`
+  ).join('');
+
+  charts.threadAll = new Chart(document.getElementById('chartThreadAll'), {
+    type:'line',
+    data:{labels, datasets:threadLines.map(t=>mkLine(t.data,t.color,t.label))},
+    options:baseOpts('ms',0,Math.min(65,maxV(ft)*1.3))
+  });
+
+  function histogram(data, bins=20) {
+    const v=data.filter(x=>x>0); if(!v.length) return {lbls:[],counts:[]};
+    const mn=Math.min(...v), mx=Math.max(...v), w=(mx-mn)/bins;
+    const counts=Array(bins).fill(0), lbls=[];
+    for(let i=0;i<bins;i++) lbls.push((mn+i*w).toFixed(1));
+    v.forEach(x=>{ const b=Math.min(Math.floor((x-mn)/w),bins-1); counts[b]++; });
+    return {lbls,counts};
+  }
+  const ftH=histogram(ft), gpuH=histogram(gpu);
+  const histOpts = (clr) => ({
+    responsive:true, maintainAspectRatio:false, animation:false,
+    plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>` ${ctx.parsed.y} frame`}}},
+    scales:{
+      x:{ticks:{color:'#505868',font:{size:9},maxTicksLimit:8},grid:{color:'rgba(255,255,255,0.04)'}},
+      y:{ticks:{color:'#505868',font:{size:10}},grid:{color:'rgba(255,255,255,0.04)'}}
+    },
+    datasets:[{backgroundColor:clr+'20',borderColor:clr}]
+  });
+  const clrFT='#4f8ef7', clrGPU='#9b7eff';
+  charts.ftDist = new Chart(document.getElementById('chartFTDist'), {
+    type:'bar',
+    data:{labels:ftH.lbls,datasets:[{label:'Frame',data:ftH.counts,backgroundColor:clrFT+'20',borderColor:clrFT,borderWidth:1}]},
+    options:histOpts(clrFT)
+  });
+  charts.gpuDist = new Chart(document.getElementById('chartGPUDist'), {
+    type:'bar',
+    data:{labels:gpuH.lbls,datasets:[{label:'Frame',data:gpuH.counts,backgroundColor:clrGPU+'20',borderColor:clrGPU,borderWidth:1}]},
+    options:histOpts(clrGPU)
+  });
+
+  document.getElementById('thread-legend-cp').innerHTML = [
+    {label:'Game thread CP',color:'#3ecf8e'},{label:'Render thread CP',color:'#e06ab4'}
+  ].map(t=>`<div class="legend-item"><div class="legend-line" style="background:${t.color}"></div>${t.label}</div>`).join('');
+  charts.cp = new Chart(document.getElementById('chartCP'),{
+    type:'line', data:{labels,datasets:[mkLine(gt_cp,'#3ecf8e','Game thread CP'),mkLine(rt_cp,'#e06ab4','Render thread CP',false,true)]},
+    options:baseOpts('ms',0)
+  });
+
+  // ── Render passes ──
+  function buildPassData(prefix) {
+    return headers.filter(h=>h.startsWith(prefix))
+      .map(k=>{ const d=col(rows,k); return {key:k,name:k.replace(prefix,''),data:d,avg:avg(d),max:maxV(d)}; })
+      .filter(p=>p.avg>0.01).sort((a,b)=>b.avg-a.avg);
+  }
+
+  function renderPassCards(passes, container) {
+    if(!passes.length){container.innerHTML='<div style="color:var(--text3);font-family:var(--mono);font-size:12px;padding:10px">Nessun dato per questa categoria.</div>';return;}
+    const mx=Math.max(...passes.map(p=>p.avg));
+    container.innerHTML=`<div class="pass-grid">${passes.map((p,i)=>{
+      const pct=mx>0?(p.avg/mx*100):0, c=PCOLS[i%PCOLS.length];
+      return `<div class="pass-card">
+        <div class="pass-name" title="${p.name}">${p.name}</div>
+        <div class="pass-bar-bg"><div class="pass-bar-fill" style="width:${pct.toFixed(1)}%;background:${c}"></div></div>
+        <div class="pass-row">
+          <div class="pass-val" style="color:${c}">${p.avg.toFixed(3)}<span style="font-size:10px;font-weight:400;color:var(--text3)"> ms</span></div>
+          <div class="pass-max">max ${p.max.toFixed(2)}</div>
+        </div>
+      </div>`;
+    }).join('')}</div>`;
+  }
+
+  function buildPassSection(passes, tabsEl, contentEl, dotColor) {
+    const groups = {
+      'Top passes':  passes.slice(0,10),
+      'Shadow':      passes.filter(p=>p.name.toLowerCase().includes('shadow')),
+      'Post / RDG':  passes.filter(p=>p.name.toLowerCase().includes('post')||p.name.toLowerCase().includes('rdg')),
+      'Base / Pre':  passes.filter(p=>p.name.toLowerCase().includes('base')||p.name.toLowerCase().includes('pre')||p.name.toLowerCase().includes('init')),
+      'Lighting':    passes.filter(p=>p.name.toLowerCase().includes('light')),
+      'Altro':       passes.slice(10),
+    };
+    let activeChart = null;
+
+    tabsEl.innerHTML = Object.keys(groups).map((g,i)=>
+      `<button class="tab${i===0?' active':''}" style="${i===0?`color:${dotColor};border-color:${dotColor}`:''}" onclick="window._switchPassGroup('${g.replace(/\s/g,'_')}',this,'${dotColor}')">${g}</button>`
+    ).join('');
+
+    function showGroup(name) {
+      const group = groups[name] || passes.slice(0,10);
+      contentEl.innerHTML = '';
+      if(!group.length){
+        contentEl.innerHTML='<div style="color:var(--text3);font-family:var(--mono);font-size:12px;padding:10px">Nessun dato per questa categoria.</div>';
+        return;
+      }
+      const canvasId = 'passLine_'+contentEl.id;
+      const box=document.createElement('div'); box.className='chart-box'; box.style.marginBottom='14px';
+      box.innerHTML=`<div class="chart-box-title">ANDAMENTO NEL TEMPO (top ${Math.min(group.length,6)} pass)</div><div class="chart-wrap" style="height:200px"><canvas id="${canvasId}" role="img" aria-label="Pass times"></canvas></div>`;
+      contentEl.appendChild(box);
+      const grid=document.createElement('div'); contentEl.appendChild(grid);
+      renderPassCards(group, grid);
+      setTimeout(()=>{
+        if(activeChart){activeChart.destroy();}
+        const el=document.getElementById(canvasId); if(!el) return;
+        activeChart = new Chart(el,{
+          type:'line',
+          data:{labels,datasets:group.slice(0,6).map((p,i)=>mkLine(p.data,PCOLS[i],p.name))},
+          options:{...baseOpts('ms',0),plugins:{...basePlugins('ms')}}
+        });
+        charts['pass_'+contentEl.id] = activeChart;
+      },10);
+    }
+
+    tabsEl._groups = groups;
+    tabsEl._showGroup = showGroup;
+    tabsEl._dotColor = dotColor;
+    showGroup('Top passes');
+  }
+
+  window._switchPassGroup = function(name, btn, color) {
+    const bar = btn.closest('.tab-bar');
+    bar.querySelectorAll('.tab').forEach(b=>{b.classList.remove('active');b.style.color='';b.style.borderColor='';});
+    btn.classList.add('active'); btn.style.color=color; btn.style.borderColor=color;
+    bar._showGroup(name.replace(/_/g,' '));
+  };
+
+  buildPassSection(
+    buildPassData('Exclusive/RenderThread/'),
+    document.getElementById('pass-tabs'),
+    document.getElementById('pass-content'),
+    'var(--pink)'
+  );
+
+  // worker passes
+  const workerData = buildPassData('Exclusive/AllWorkers/');
+  const wContent = document.getElementById('worker-pass-content');
+  if(workerData.length) {
+    const canvasId='workerLine';
+    const box=document.createElement('div'); box.className='chart-box'; box.style.marginBottom='14px';
+    box.innerHTML=`<div class="chart-box-title">ANDAMENTO NEL TEMPO (top worker passes)</div><div class="chart-wrap" style="height:200px"><canvas id="${canvasId}" role="img" aria-label="Worker pass times"></canvas></div>`;
+    wContent.appendChild(box);
+    const grid=document.createElement('div'); wContent.appendChild(grid);
+    renderPassCards(workerData, grid);
+    setTimeout(()=>{
+      charts.workerLine = new Chart(document.getElementById(canvasId),{
+        type:'line',
+        data:{labels,datasets:workerData.slice(0,6).map((p,i)=>mkLine(p.data,PCOLS[i],p.name))},
+        options:{...baseOpts('ms',0),plugins:{...basePlugins('ms')}}
+      });
+    },10);
+  } else {
+    wContent.innerHTML='<div style="color:var(--text3);font-family:var(--mono);font-size:12px;padding:10px">Nessun dato worker disponibile.</div>';
+  }
+
+  // ── Niagara / FX ──
+  const nSection = document.getElementById('niagara-section');
+  const nContent = document.getElementById('niagara-content');
+  const nKeys = headers.filter(h=>
+    h.toLowerCase().includes('niagara')||h.toLowerCase().includes('fxsystem')||
+    h.toLowerCase().includes('particle')||h.toLowerCase().includes('/fx'));
+  const nData = nKeys.map(k=>{
+    const d=col(rows,k);
+    return {key:k, name:k.replace('Exclusive/RenderThread/','RT/').replace('Exclusive/AllWorkers/','W/').replace('Exclusive/GameThread/','GT/'),
+      data:d, avg:avg(d), max:maxV(d)};
+  }).filter(p=>p.avg>0.0001).sort((a,b)=>b.avg-a.avg);
+
+  if(nData.length) {
+    nSection.style.display='block';
+    const box=document.createElement('div'); box.className='chart-box'; box.style.marginBottom='14px';
+    box.innerHTML=`<div class="chart-box-title">NIAGARA / FX — ANDAMENTO NEL TEMPO</div><div class="chart-wrap" style="height:220px"><canvas id="niagaraChart" role="img" aria-label="Niagara e FX"></canvas></div>`;
+    nContent.appendChild(box);
+    const grid=document.createElement('div'); nContent.appendChild(grid);
+    renderPassCards(nData, grid);
+    const total=nData.reduce((s,p)=>s+p.avg,0);
+    const sum=document.createElement('div');
+    sum.style.cssText='margin-top:10px;font-family:var(--mono);font-size:11px;color:var(--text3);';
+    sum.innerHTML=`Totale medio FX: <span style="color:var(--cyan)">${total.toFixed(3)} ms</span> · ${nData.length} pass rilevate`;
+    nContent.appendChild(sum);
+    setTimeout(()=>{
+      charts.niagara = new Chart(document.getElementById('niagaraChart'),{
+        type:'line',
+        data:{labels,datasets:nData.slice(0,8).map((p,i)=>mkLine(p.data,['#4fd8f7','#9b7eff','#3ecf8e','#e06ab4','#f79a4f','#4f8ef7','#f76b6b','#f7d44f'][i],p.name))},
+        options:{...baseOpts('ms',0),plugins:{...basePlugins('ms')}}
+      });
+    },10);
+  } else {
+    nSection.style.display='none';
+  }
+
+  // ── Draw calls ──
+  charts.draw = new Chart(document.getElementById('chartDraw'),{
+    type:'bar',
+    data:{labels,datasets:[{label:'Draw calls',data:draw,backgroundColor:'#3ecf8e18',borderColor:'#3ecf8e',borderWidth:1}]},
+    options:{responsive:true,maintainAspectRatio:false,animation:false,
+      plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>` ${ctx.parsed.y} draw calls`}}},
+      scales:{x:{ticks:{color:'#505868',font:{size:10},maxTicksLimit:12},grid:{color:'rgba(255,255,255,0.04)'}},
+              y:{min:0,ticks:{color:'#505868',font:{size:10}},grid:{color:'rgba(255,255,255,0.04)'}}}}
+  });
+  charts.prim = new Chart(document.getElementById('chartPrim'),{
+    type:'line',
+    data:{labels,datasets:[mkLine(prim,'#f79a4f','Primitivi',true)]},
+    options:{responsive:true,maintainAspectRatio:false,animation:false,
+      plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>` ${(ctx.parsed.y/1000).toFixed(1)}K`}}},
+      scales:{x:{ticks:{color:'#505868',font:{size:10},maxTicksLimit:12},grid:{color:'rgba(255,255,255,0.04)'}},
+              y:{ticks:{color:'#505868',font:{size:10},callback:v=>(v/1000).toFixed(0)+'K'},grid:{color:'rgba(255,255,255,0.04)'}}}}
+  });
+
+  // ── Memory ──
+  const vramClean = vram.map(v=>v>0?v:null);
+  charts.mem = new Chart(document.getElementById('chartMem'),{
+    type:'line',
+    data:{labels,datasets:[
+      mkLine(ram,'#4f8ef7','RAM (MB)'),
+      {...mkLine(vramClean,'#3ecf8e','VRAM (MB)'), yAxisID:'y2', spanGaps:true}
+    ]},
+    options:{responsive:true,maintainAspectRatio:false,animation:false,
+      interaction:{mode:'index',intersect:false},
+      plugins:{legend:{display:false},tooltip:{backgroundColor:'#1c2028',borderColor:'rgba(255,255,255,0.1)',borderWidth:1,
+        titleColor:'#8892a4',bodyColor:'#e8eaf0',
+        titleFont:{family:'JetBrains Mono',size:11},bodyFont:{family:'JetBrains Mono',size:11},
+        callbacks:{label:ctx=>` ${ctx.dataset.label}: ${Math.round(ctx.parsed.y)} MB`}}},
+      scales:{
+        x:{ticks:{color:'#505868',font:{size:10},maxTicksLimit:12},grid:{color:'rgba(255,255,255,0.04)'}},
+        y:{position:'left',ticks:{color:'#4f8ef7',font:{size:10},callback:v=>Math.round(v)+' MB'},grid:{color:'rgba(255,255,255,0.04)'}},
+        y2:{position:'right',ticks:{color:'#3ecf8e',font:{size:10},callback:v=>Math.round(v)+' MB'},grid:{display:false}}
+      }}
+  });
+
+  const vramPct=(avg(vram.filter(v=>v>0))/maxV(vramBudget)*100).toFixed(1);
+  document.getElementById('mem-cards').innerHTML=`
+    <div class="chart-box" style="margin:0"><div class="chart-box-title">RAM</div>
+      <div style="display:flex;gap:24px;flex-wrap:wrap">
+        <div><div style="font-size:10px;color:var(--text3);font-family:var(--mono)">MEDIA</div><div style="font-size:20px;font-weight:300;color:var(--accent)">${(avg(ram)/1024).toFixed(2)} <span style="font-size:12px;color:var(--text3)">GB</span></div></div>
+        <div><div style="font-size:10px;color:var(--text3);font-family:var(--mono)">MAX</div><div style="font-size:20px;font-weight:300;color:var(--orange)">${(maxV(ram)/1024).toFixed(2)} <span style="font-size:12px;color:var(--text3)">GB</span></div></div>
+      </div></div>
+    <div class="chart-box" style="margin:0"><div class="chart-box-title">VRAM GPU LOCALE</div>
+      <div style="display:flex;gap:24px;flex-wrap:wrap">
+        <div><div style="font-size:10px;color:var(--text3);font-family:var(--mono)">USATA</div><div style="font-size:20px;font-weight:300;color:var(--green)">${(avg(vram.filter(v=>v>0))/1024).toFixed(2)} <span style="font-size:12px;color:var(--text3)">GB</span></div></div>
+        <div><div style="font-size:10px;color:var(--text3);font-family:var(--mono)">BUDGET</div><div style="font-size:20px;font-weight:300;color:var(--text2)">${(maxV(vramBudget)/1024).toFixed(0)} <span style="font-size:12px;color:var(--text3)">GB</span></div></div>
+        <div><div style="font-size:10px;color:var(--text3);font-family:var(--mono)">% USO</div><div style="font-size:20px;font-weight:300;color:${parseFloat(vramPct)>80?'var(--orange)':'var(--green)'}">${vramPct}<span style="font-size:12px;color:var(--text3)">%</span></div></div>
+      </div></div>`;
+}
+
+// ═══════════════════════════════════════════════
+// TAB SWITCHER
+// ═══════════════════════════════════════════════
+window.switchThreadTab = function(name, btn) {
+  ['all','dist','cp'].forEach(id=>{
+    document.getElementById('thread-tab-'+id).style.display = id===name?'block':'none';
+  });
+  document.querySelectorAll('#thread-tabs .tab').forEach(b=>{b.classList.remove('active');b.style.color='';b.style.borderColor='';});
+  btn.classList.add('active'); btn.style.color='var(--accent)'; btn.style.borderColor='var(--accent)';
+};
+
+// ═══════════════════════════════════════════════
+// FILE LOADING
+// ═══════════════════════════════════════════════
+function processText(text, filename) {
+  const parsed = parseCSV(text);
+  if(!parsed || parsed.rows.length===0){
+    alert('Impossibile leggere il CSV. Assicurati che sia un export di UE5 CSV Profiler.');
+    return;
+  }
+  document.getElementById('landing').style.display = 'none';
+  document.getElementById('dashboard').style.display = 'block';
+  renderDashboard(parsed, filename);
+}
+
+function loadFile(file) {
+  if(!file) return;
+  if(!file.name.endsWith('.csv')){ alert('Seleziona un file .csv'); return; }
+  const reader = new FileReader();
+  reader.onload = e => processText(e.target.result, file.name);
+  reader.readAsText(file);
+}
+
+function resetDashboard() {
+  destroyAll();
+  document.getElementById('dashboard').style.display = 'none';
+  document.getElementById('pass-content').innerHTML = '';
+  document.getElementById('worker-pass-content').innerHTML = '';
+  document.getElementById('niagara-content').innerHTML = '';
+  document.getElementById('mem-cards').innerHTML = '';
+  document.getElementById('landing').style.display = 'grid';
+}
+
+// file picker generico
+document.getElementById('file-input').addEventListener('change', e => loadFile(e.target.files[0]));
+
+// drag & drop sul pannello sinistro
+const dragPanel = document.getElementById('drag-panel');
+dragPanel.addEventListener('dragover', e => { e.preventDefault(); dragPanel.classList.add('over'); });
+dragPanel.addEventListener('dragleave', () => dragPanel.classList.remove('over'));
+dragPanel.addEventListener('drop', e => {
+  e.preventDefault(); dragPanel.classList.remove('over');
+  loadFile(e.dataTransfer.files[0]);
+});
+
+// ═══════════════════════════════════════════════
+// CSVFILES LIST — carica csvfiles.json e popola il pannello
+// ═══════════════════════════════════════════════
+async function loadCsvList() {
+  const listEl = document.getElementById('csv-list');
+  try {
+    const res = await fetch('CSVfiles/csvfiles.json');
+    if (!res.ok) throw new Error('not found');
+    const data = await res.json();
+    const files = Array.isArray(data) ? data : data.files || [];
+
+    if (!files.length) {
+      listEl.innerHTML = '<div style="color:var(--text3);font-family:var(--mono);font-size:12px;line-height:1.8">Nessun file elencato.<br>Aggiungi nomi in <span style="color:var(--text2)">csvfiles.json</span>.</div>';
+      return;
+    }
+
+    listEl.innerHTML = files.map(f => {
+      const name     = typeof f === 'string' ? f : f.name;
+      const label    = typeof f === 'string' ? f : (f.label || f.name);
+      const sublabel = typeof f === 'object' && f.sublabel ? f.sublabel : '';
+      const date     = typeof f === 'object' && f.date ? f.date : '';
+      return `<div class="csv-row" onclick="fetchCsv('CSVfiles/${name}','${label}')">
+        <span class="csv-row-ico">📄</span>
+        <div class="csv-row-body">
+          <span class="csv-row-name">${label}</span>
+          ${sublabel ? `<span class="csv-row-sublabel">${sublabel}</span>` : ''}
+        </div>
+        <div class="csv-row-meta">
+          ${date ? `<span class="csv-row-date">${date}</span>` : '<span class="csv-row-badge">CSV</span>'}
+        </div>
+      </div>`;
+    }).join('');
+
+  } catch(e) {
+    listEl.innerHTML = `<div style="color:var(--orange);font-family:var(--mono);font-size:11px;line-height:1.8;background:rgba(247,154,79,.08);border:1px solid rgba(247,154,79,.2);border-radius:6px;padding:10px 12px;">
+      <strong>csvfiles.json non trovato</strong><br>
+      Crea il file <span style="color:var(--text2)">CSVfiles/csvfiles.json</span><br>
+      con la lista dei tuoi CSV.<br><br>
+      <span style="color:var(--text3)">Vedi istruzioni sotto.</span>
+    </div>`;
+  }
+}
+
+async function fetchCsv(url, label) {
+  const listEl = document.getElementById('csv-list');
+  const csvRows = listEl.querySelectorAll('.csv-row');
+  csvRows.forEach(r => r.style.opacity = '0.4');
+
+  // Show inline loading feedback
+  const loadingEl = document.createElement('div');
+  loadingEl.style.cssText = 'font-family:var(--mono);font-size:11px;color:var(--text3);padding:8px 2px;display:flex;align-items:center;gap:8px;';
+  loadingEl.innerHTML = '<div style="width:11px;height:11px;border:2px solid rgba(255,255,255,0.1);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite;flex-shrink:0;"></div>Caricamento in corso…';
+  listEl.appendChild(loadingEl);
+
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    // Use ArrayBuffer + TextDecoder to correctly handle large files and BOM
+    const buffer = await res.arrayBuffer();
+    const text = new TextDecoder('utf-8').decode(buffer);
+    loadingEl.remove();
+    processText(text, label);
+  } catch(e) {
+    loadingEl.remove();
+    csvRows.forEach(r => r.style.opacity = '');
+    alert(`Impossibile caricare "${label}".\nErrore: ${e.message}\n\nAssicurati che il file sia in CSVfiles/ e che il deploy Netlify sia aggiornato.`);
+  }
+}
+
+loadCsvList();
+</script>
+</body>
+</html>
